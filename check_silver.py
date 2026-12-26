@@ -18,11 +18,14 @@ def send_to_telegram(message):
     }
     requests.post(api_url, data=payload)
 
-def get_us_silver():
+def get_us_comex_silver():
     try:
-        api = "https://" + "https://gold-api.com"
-        r = requests.get(api, timeout=10).json()
-        price = r.get("price")
+        # وەرگرتنی نرخی گرێبەستی ئۆنسەی زیوی ئەمریکا (COMEX SI=F)
+        host = "query1.finance." + "yahoo.com"
+        api = f"https://{host}/v8/finance/chart/SI=F?interval=1m&range=1d"
+        headers = {"User-Agent": "Mozilla/5.0"}
+        r = requests.get(api, headers=headers, timeout=10).json()
+        price = r["chart"]["result"][0]["meta"]["regularMarketPrice"]
         if price:
             return f"${float(price):.2f}"
     except Exception:
@@ -54,11 +57,7 @@ if os.path.exists(PRICE_FILE):
         last_state = f.read().strip()
 
 shanghai, western, premium = fetch_prices()
-us_price = get_us_silver()
-
-# ئەگەر نرخی ئەمریکا نەهات، نرخی ویستەرن وەک جێگرەوە دادەنێت
-if not us_price and western:
-    us_price = western
+us_price = get_us_comex_silver()
 
 current_state = f"{shanghai}|{western}|{us_price}"
 
@@ -66,9 +65,9 @@ if shanghai and current_state != last_state:
     msg = (
         f"⚪️ <b>تازەترین نرخەکانی زیو (Silver)</b>\n\n"
         f"🇨🇳 <b>زیوی شەنگەهای (Shanghai):</b> <code>{shanghai}</code>\n"
-        f"🇬🇧 <b>زیوی ویستەرن / لەندەن (Western):</b> <code>{western or 'داخراوە'}</code>\n"
-        f"🇺🇸 <b>ئۆنسەی زیوی ئەمریکا (US Spot):</b> <code>{us_price or 'داخراوە'}</code>\n"
-        f"📊 <b>جیاوازی نرخ (Premium):</b> <code>{premium or '-'}</code>\n\n"
+        f"🇬🇧 <b>زیوی لەندەن (London Spot):</b> <code>{western or 'داخراوە'}</code>\n"
+        f"🇺🇸 <b>زیوی ئەمریکا (COMEX):</b> <code>{us_price or 'داخراوە'}</code>\n"
+        f"📊 <b>جیاوازی شەنگەهای (Premium):</b> <code>{premium or '-'}</code>\n\n"
         f"⏱ <i>نوێکرایەوە لەگەڵ گۆڕانی نرخ</i>"
     )
     send_to_telegram(msg)
