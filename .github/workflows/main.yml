@@ -1,0 +1,38 @@
+name: Silver Price Tracker
+
+on:
+  schedule:
+    - cron: '*/5 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check-price:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install dependencies
+        run: |
+          pip install requests playwright
+          playwright install chromium
+
+      - name: Run silver script
+        env:
+          BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
+        run: python check_silver.py
+
+      - name: Save updated price
+        run: |
+          git config --local user.email "action@github.com"
+          git config --local user.name "GitHub Action"
+          git add last_price.txt
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Update price" && git push)
