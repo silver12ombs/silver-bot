@@ -18,6 +18,17 @@ def send_to_telegram(message):
     }
     requests.post(api_url, data=payload)
 
+def get_us_silver():
+    try:
+        api = "https://" + "https://gold-api.com"
+        r = requests.get(api, timeout=10).json()
+        price = r.get("price")
+        if price:
+            return f"${float(price):.2f}"
+    except Exception:
+        pass
+    return None
+
 def fetch_prices():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
@@ -27,34 +38,42 @@ def fetch_prices():
         text = page.inner_text("body")
         browser.close()
         
-        shanghai_match = re.search(r"Shanghai Spot\s+(\$\d+\.\d+)", text)
-        western_match = re.search(r"Western Spot\s+(\$\d+\.\d+)", text)
+        shanghai_match = re.search(r"Shanghai(?:\s+Spot)?\s+(\$\d+\.\d+)", text)
+        western_match = re.search(r"Western(?:\s+Spot)?\s+(\$\d+\.\d+)", text)
         premium_match = re.search(r"Premium\s+([+-]\$\d+\.\d+)", text)
         
         shanghai = shanghai_match.group(1) if shanghai_match else None
-        western = western_match.group(1) if western_match else "نەزانراو"
-        premium = premium_match.group(1) if premium_match else "نەزانراو"
+        western = western_match.group(1) if western_match else None
+        premium = premium_match.group(1) if premium_match else None
         
         return shanghai, western, premium
 
-last_price = ""
+last_state = ""
 if os.path.exists(PRICE_FILE):
     with open(PRICE_FILE, "r") as f:
-        last_price = f.read().strip()
+        last_state = f.read().strip()
 
 shanghai, western, premium = fetch_prices()
+us_price = get_us_silver()
 
-if shanghai and shanghai != last_price:
+# ئەگەر نرخی ئەمریکا نەهات، نرخی ویستەرن وەک جێگرەوە دادەنێت
+if not us_price and western:
+    us_price = western
+
+current_state = f"{shanghai}|{western}|{us_price}"
+
+if shanghai and current_state != last_state:
     msg = (
-        f"⚪️ <b>تازەترین نرخی زیو (Silver)</b>\n\n"
-        f"🇨🇳 <b>زیوی شەنگەهای (Shanghai Spot):</b> <code>{shanghai}</code>\n"
-        f"🌎 <b>نرخی جیهانی (Western Spot):</b> <code>{western}</code>\n"
-        f"📊 <b>جیاوازی نرخ (Premium):</b> <code>{premium}</code>\n\n"
+        f"⚪️ <b>تازەترین نرخەکانی زیو (Silver)</b>\n\n"
+        f"🇨🇳 <b>زیوی شەنگەهای (Shanghai):</b> <code>{shanghai}</code>\n"
+        f"🇬🇧 <b>زیوی ویستەرن / لەندەن (Western):</b> <code>{western or 'داخراوە'}</code>\n"
+        f"🇺🇸 <b>ئۆنسەی زیوی ئەمریکا (US Spot):</b> <code>{us_price or 'داخراوە'}</code>\n"
+        f"📊 <b>جیاوازی نرخ (Premium):</b> <code>{premium or '-'}</code>\n\n"
         f"⏱ <i>نوێکرایەوە لەگەڵ گۆڕانی نرخ</i>"
     )
     send_to_telegram(msg)
     with open(PRICE_FILE, "w") as f:
-        f.write(shanghai)
-    print(f"نرخی نوێ نێردرا: {shanghai}")
+        f.write(current_state)
+    print(f"نێردرا: {current_state}")
 else:
-    print(f"هیچ گۆڕانکارییەک نییە: {shanghai}")
+    print(f"هیچ گۆڕانکارییەک نییە: {current_state}")
