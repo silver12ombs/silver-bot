@@ -18,21 +18,35 @@ def send_to_telegram(message):
     }
     requests.post(api_url, data=payload)
 
-def get_us_comex_silver():
+def get_global_silver():
+    london_spot = None
+    us_comex = None
+    headers = {"User-Agent": "Mozilla/5.0"}
+    
+    # ١. وەرگرتنی نرخی زیوی لەندەن (Spot XAG/USD)
     try:
-        # وەرگرتنی نرخی گرێبەستی ئۆنسەی زیوی ئەمریکا (COMEX SI=F)
-        host = "query1.finance." + "yahoo.com"
-        api = f"https://{host}/v8/finance/chart/SI=F?interval=1m&range=1d"
-        headers = {"User-Agent": "Mozilla/5.0"}
-        r = requests.get(api, headers=headers, timeout=10).json()
-        price = r["chart"]["result"][0]["meta"]["regularMarketPrice"]
-        if price:
-            return f"${float(price):.2f}"
+        domain = "https://gold-api.com"
+        api_spot = f"https://{domain}/price/XAG"
+        r_spot = requests.get(api_spot, timeout=10).json()
+        if r_spot.get("price"):
+            london_spot = f"${float(r_spot['price']):.2f}"
     except Exception:
         pass
-    return None
 
-def fetch_prices():
+    # ٢. وەرگرتنی نرخی زیوی ئەمریکا (COMEX SI=F)
+    try:
+        host = "https://yahoo.com"
+        api_us = f"https://{host}/v8/finance/chart/SI=F?interval=1m&range=1d"
+        r_us = requests.get(api_us, headers=headers, timeout=10).json()
+        price_us = r_us["chart"]["result"][0]["meta"]["regularMarketPrice"]
+        if price_us:
+            us_comex = f"${float(price_us):.2f}"
+    except Exception:
+        pass
+        
+    return london_spot, us_comex
+
+def fetch_shanghai():
     with sync_playwright() as p:
         browser = p.chromium.launch(headless=True)
         page = browser.new_page()
@@ -41,32 +55,34 @@ def fetch_prices():
         text = page.inner_text("body")
         browser.close()
         
-        shanghai_match = re.search(r"Shanghai(?:\s+Spot)?\s+(\$\d+\.\d+)", text)
-        western_match = re.search(r"Western(?:\s+Spot)?\s+(\$\d+\.\d+)", text)
-        premium_match = re.search(r"Premium\s+([+-]\$\d+\.\d+)", text)
+        shanghai_match = re.search(r"Shanghai[\s\S]{0,30}?(\$\d+\.\d+)", text)
+        western_match = re.search(r"Western[\s\S]{0,30}?(\$\d+\.\d+)", text)
+        premium_match = re.search(r"Premium[\s\S]{0,30}?([+-]\$\d+\.\d+)", text)
         
         shanghai = shanghai_match.group(1) if shanghai_match else None
-        western = western_match.group(1) if western_match else None
+        western_site = western_match.group(1) if western_match else None
         premium = premium_match.group(1) if premium_match else None
         
-        return shanghai, western, premium
+        return shanghai, western_site, premium
 
 last_state = ""
 if os.path.exists(PRICE_FILE):
     with open(PRICE_FILE, "r") as f:
         last_state = f.read().strip()
 
-shanghai, western, premium = fetch_prices()
-us_price = get_us_comex_silver()
+shanghai, western_site, premium = fetch_shanghai()
+london_spot, us_comex = get_global_silver()
 
-current_state = f"{shanghai}|{western}|{us_price}"
+final_london = london_spot or western_site
+
+current_state = f"{shanghai}|{final_london}|{us_comex}"
 
 if shanghai and current_state != last_state:
     msg = (
         f"⚪️ <b>تازەترین نرخەکانی زیو (Silver)</b>\n\n"
         f"🇨🇳 <b>زیوی شەنگەهای (Shanghai):</b> <code>{shanghai}</code>\n"
-        f"🇬🇧 <b>زیوی لەندەن (London Spot):</b> <code>{western or 'داخراوە'}</code>\n"
-        f"🇺🇸 <b>زیوی ئەمریکا (COMEX):</b> <code>{us_price or 'داخراوە'}</code>\n"
+        f"🇬🇧 <b>زیوی لەندەن (London Spot):</b> <code>{final_london or 'داخراوە'}</code>\n"
+        f"🇺🇸 <b>زیوی ئەمریکا (COMEX):</b> <code>{us_comex or 'داخراوە'}</code>\n"
         f"📊 <b>جیاوازی شەنگەهای (Premium):</b> <code>{premium or '-'}</code>\n\n"
         f"⏱ <i>نوێکرایەوە لەگەڵ گۆڕانی نرخ</i>"
     )
