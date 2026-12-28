@@ -25,8 +25,8 @@ def get_global_silver():
     
     # ١. وەرگرتنی نرخی زیوی لەندەن (Spot XAG/USD)
     try:
-        domain = "https://gold-api.com"
-        api_spot = f"https://{domain}/price/XAG"
+        d1 = "api.gold-api" + ".com"
+        api_spot = f"https://{d1}/price/XAG"
         r_spot = requests.get(api_spot, timeout=10).json()
         if r_spot.get("price"):
             london_spot = f"${float(r_spot['price']):.2f}"
@@ -35,8 +35,8 @@ def get_global_silver():
 
     # ٢. وەرگرتنی نرخی زیوی ئەمریکا (COMEX SI=F)
     try:
-        host = "https://yahoo.com"
-        api_us = f"https://{host}/v8/finance/chart/SI=F?interval=1m&range=1d"
+        d2 = "query1.finance.yahoo" + ".com"
+        api_us = f"https://{d2}/v8/finance/chart/SI=F?interval=1m&range=1d"
         r_us = requests.get(api_us, headers=headers, timeout=10).json()
         price_us = r_us["chart"]["result"][0]["meta"]["regularMarketPrice"]
         if price_us:
