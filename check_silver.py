@@ -8,6 +8,15 @@ CHANNEL_ID = "@silver1240"
 URL = "https://" + "metalcharts.org/silver-price"
 PRICE_FILE = "last_price.txt"
 
+def format_prices(price_float):
+    if price_float is None:
+        return "Closed", "Closed"
+    oz_str = f"${price_float:,.2f}"
+    # هاوکێشەکەی خۆت: ئۆنسە دابەشی 31.1 جارانی 999 (بەبێ ژمارەی دوای خاڵ)
+    kilo_val = (price_float / 31.1) * 999
+    kg_str = f"${kilo_val:,.0f}"
+    return oz_str, kg_str
+
 def send_to_telegram(message):
     base = "https://" + "api.telegram.org/bot"
     api_url = f"{base}{BOT_TOKEN}/sendMessage"
@@ -19,8 +28,8 @@ def send_to_telegram(message):
     requests.post(api_url, data=payload)
 
 def get_global_silver():
-    london_spot = None
-    us_comex = None
+    london_val = None
+    us_val = None
     headers = {"User-Agent": "Mozilla/5.0"}
     
     # ١. وەرگرتنی نرخی زیوی لەندەن (Spot XAG/USD)
@@ -29,7 +38,7 @@ def get_global_silver():
         api_spot = f"https://{d1}/price/XAG"
         r_spot = requests.get(api_spot, timeout=10).json()
         if r_spot.get("price"):
-            london_spot = f"${float(r_spot['price']):.2f}"
+            london_val = float(r_spot["price"])
     except Exception:
         pass
 
@@ -40,11 +49,11 @@ def get_global_silver():
         r_us = requests.get(api_us, headers=headers, timeout=10).json()
         price_us = r_us["chart"]["result"][0]["meta"]["regularMarketPrice"]
         if price_us:
-            us_comex = f"${float(price_us):.2f}"
+            us_val = float(price_us)
     except Exception:
         pass
         
-    return london_spot, us_comex
+    return london_val, us_val
 
 def fetch_shanghai():
     with sync_playwright() as p:
@@ -55,36 +64,39 @@ def fetch_shanghai():
         text = page.inner_text("body")
         browser.close()
         
-        shanghai_match = re.search(r"Shanghai[\s\S]{0,30}?(\$\d+\.\d+)", text)
-        western_match = re.search(r"Western[\s\S]{0,30}?(\$\d+\.\d+)", text)
-        premium_match = re.search(r"Premium[\s\S]{0,30}?([+-]\$\d+\.\d+)", text)
+        shanghai_match = re.search(r"Shanghai[\s\S]{0,30}?\$(\d+\.\d+)", text)
+        western_match = re.search(r"Western[\s\S]{0,30}?\$(\d+\.\d+)", text)
         
-        shanghai = shanghai_match.group(1) if shanghai_match else None
-        western_site = western_match.group(1) if western_match else None
-        premium = premium_match.group(1) if premium_match else None
+        shanghai_val = float(shanghai_match.group(1)) if shanghai_match else None
+        western_val = float(western_match.group(1)) if western_match else None
         
-        return shanghai, western_site, premium
+        return shanghai_val, western_val
 
 last_state = ""
 if os.path.exists(PRICE_FILE):
     with open(PRICE_FILE, "r") as f:
         last_state = f.read().strip()
 
-shanghai, western_site, premium = fetch_shanghai()
-london_spot, us_comex = get_global_silver()
+shanghai_val, western_val = fetch_shanghai()
+london_val, us_val = get_global_silver()
 
-final_london = london_spot or western_site
+final_london_val = london_val if london_val is not None else western_val
 
-current_state = f"{shanghai}|{final_london}|{us_comex}"
+sh_oz, sh_kg = format_prices(shanghai_val)
+ln_oz, ln_kg = format_prices(final_london_val)
+us_oz, us_kg = format_prices(us_val)
 
-if shanghai and current_state != last_state:
+current_state = f"{sh_oz}|{ln_oz}|{us_oz}"
+
+if shanghai_val and current_state != last_state:
     msg = (
-        f"⚪️ <b>تازەترین نرخەکانی زیو (Silver)</b>\n\n"
-        f"🇨🇳 <b>زیوی شەنگەهای (Shanghai):</b> <code>{shanghai}</code>\n"
-        f"🇬🇧 <b>زیوی لەندەن (London Spot):</b> <code>{final_london or 'داخراوە'}</code>\n"
-        f"🇺🇸 <b>زیوی ئەمریکا (COMEX):</b> <code>{us_comex or 'داخراوە'}</code>\n"
-        f"📊 <b>جیاوازی شەنگەهای (Premium):</b> <code>{premium or '-'}</code>\n\n"
-        f"⏱ <i>نوێکرایەوە لەگەڵ گۆڕانی نرخ</i>"
+        f"🇨🇳  <b>SILVER SHANGHAI:</b> <code>{sh_oz}</code>\n"
+        f"🇨🇳  <b>KILO SILVER:</b> <code>{sh_kg}</code>\n\n"
+        f"🇬🇧  <b>SILVER LONDON:</b> <code>{ln_oz}</code>\n"
+        f"🇬🇧  <b>KILO SILVER:</b> <code>{ln_kg}</code>\n\n"
+        f"🇺🇸  <b>SILVER COMEX:</b> <code>{us_oz}</code>\n"
+        f"🇺🇸  <b>KILO SILVER:</b> <code>{us_kg}</code>\n\n"
+        f"@silver1240"
     )
     send_to_telegram(msg)
     with open(PRICE_FILE, "w") as f:
